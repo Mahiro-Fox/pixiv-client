@@ -169,7 +169,13 @@ function PreviewOverlay({
   const viewRef = useRef<ViewState>(DEFAULT_VIEW)
 
   const [animate, setAnimate] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  /**
+   * 已经加载完成的图片地址。
+   * 不能用布尔值：本地文件走 pixivfile:// 读盘、常常命中缓存，load 事件可能在
+   * effect 重置之前就到达（或被漏掉），一个「加载中」的布尔值会被重置回 false，
+   * 于是转圈永远停不下来。按 src 记录，天然对得上当前这张图。
+   */
+  const [loadedSrc, setLoadedSrc] = useState('')
   const [dragging, setDragging] = useState(false)
 
   const pointersRef = useRef<Map<number, Point>>(new Map())
@@ -185,6 +191,14 @@ function PreviewOverlay({
   }, [images, index, onIndexChange, onClose])
 
   const current = images[index]
+  const loaded = current ? loadedSrc === current.src : false
+  /**
+   * 兜底读一次 complete：本地图片从磁盘 / 缓存取很快，load 事件可能在
+   * React 挂好监听之前就已经发完，只等 onLoad 会让遮罩一直转圈。
+   */
+  const handleImageRef = useCallback((node: HTMLImageElement | null) => {
+    if (node?.complete) setLoadedSrc(node.getAttribute('src') || '')
+  }, [])
   // 动图要现取帧；非动图传 null，hook 内部不会发请求
   const ugoira = useUgoiraFrames(current?.ugoira ?? null)
 
@@ -227,7 +241,6 @@ function PreviewOverlay({
   useEffect(() => {
     viewRef.current = DEFAULT_VIEW
     setView(DEFAULT_VIEW)
-    setLoaded(false)
     setAnimate(false)
   }, [index])
 
@@ -527,13 +540,14 @@ function PreviewOverlay({
         ) : current ? (
           <img
             key={current.src}
+            ref={handleImageRef}
             src={current.src}
             alt={current.alt}
             decoding="async"
             draggable={false}
             data-preview-image
-            onLoad={() => setLoaded(true)}
-            onError={() => setLoaded(true)}
+            onLoad={() => setLoadedSrc(current.src)}
+            onError={() => setLoadedSrc(current.src)}
             className="pointer-events-auto max-h-full max-w-full object-contain will-change-transform"
             style={{ ...transformStyle, opacity: loaded ? 1 : 0 }}
           />
